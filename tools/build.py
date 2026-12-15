@@ -867,6 +867,47 @@ def build_llms_txt(pages) -> None:
     write(SITE / "llms.txt", "\n".join(lines))
 
 
+def build_schema_folders() -> None:
+    """A small page at each schema folder address (/schemas/maxgen/v2/, /v2.1/, /v2.0/, /v1/, /v1.NN/) saying which
+    release it holds and whether it is current. Tools that open /v1/ were reporting 1.13 as 'the live version'."""
+    maxgen = SITE / "schemas" / "maxgen"
+    cur = INDEX["current"]
+    folders = {"v2": (f"MAXGEN {cur} schema files", "current")}
+    for v in INDEX["versions"]:
+        ver = v["version"]
+        if str(ver).startswith("2."):
+            folders[f"v{ver}"] = (f"MAXGEN {ver} schema files", "frozen copy, current" if ver == cur else "frozen copy, earlier 2.x release")
+        else:
+            folders[f"v{ver}"] = (f"MAXGEN {ver} schema files", "archived")
+    latest_1x = next((v["version"] for v in INDEX["versions"] if str(v["version"]).startswith("1.")), "1.13")
+    folders["v1"] = (f"MAXGEN {latest_1x} schema files", "archived")
+    for folder, (title, status) in folders.items():
+        d = maxgen / folder
+        files = sorted(p.name for p in d.glob("*.schema.json")) if d.is_dir() else []
+        if not files:
+            continue
+        if status == "archived":
+            notice = (f'<p class="banner-archived"><strong>Archived.</strong> These are the MAXGEN {title.split()[1]} files, kept unchanged '
+                      f'at their permanent address. The current release is <strong>MAXGEN {cur}</strong>: eleven record schemas plus one '
+                      f'shared building-blocks file, at <a href="/schemas/maxgen/v2/">/schemas/maxgen/v2/</a>.</p>')
+        elif status.startswith("frozen copy, earlier"):
+            notice = (f'<p class="banner-archived">An earlier 2.x release, frozen. Every file valid under it stays valid under '
+                      f'MAXGEN {cur}, the current release, at <a href="/schemas/maxgen/v2/">/schemas/maxgen/v2/</a>.</p>')
+        else:
+            notice = (f'<p>This is the <strong>current</strong> MAXGEN release, {cur}: eleven record schemas plus one shared '
+                      f'building-blocks file. Each file below is served exactly as published; fingerprints are in '
+                      f'<a href="SHA256SUMS.txt">SHA256SUMS.txt</a>.</p>')
+        rows = "".join(f'<tr><td><a href="{html.escape(n)}"><code>{html.escape(n)}</code></a></td>'
+                       f'<td class="sha"><code>{sha256_file(d / n)}</code></td></tr>' for n in files)
+        body = (f'<p class="eyebrow">Schema files · {html.escape(status)}</p>\n<h1>{html.escape(title)}</h1>\n{notice}\n'
+                '<div class="table-wrap"><table><thead><tr><th>File</th><th>SHA-256</th></tr></thead>'
+                f'<tbody>{rows}</tbody></table></div>\n'
+                '<p><a href="/schemas/">The schema pages</a> · <a href="/versions/">Every version</a> · '
+                '<a href="/schemas/maxgen/index.json">Machine-readable version list</a></p>')
+        write(d / "index.html", layout(title, body, "/schemas/", f"{title} ({status}). Current MAXGEN release: {cur}.",
+                                       path=f"/schemas/maxgen/{folder}/", ld=jsonld(ORG_JSONLD)))
+
+
 LASTMOD_FILE = CONTENT / "sitemap-lastmod.json"
 
 
@@ -899,7 +940,7 @@ def lastmod_dates(urls: list) -> dict:
     return {u: v["date"] for u, v in out.items()}
 
 
-HIDDEN = ("/agents/", "/index/")   # not in the sitemap: the hidden beta kit page, and the old duplicate of the home page
+HIDDEN = ("/agents/", "/index/", "/schemas/maxgen/v1", "/schemas/maxgen/v2.")   # last two: archived and frozen folder notices   # not in the sitemap: the hidden beta kit page, and the old duplicate of the home page
 
 REDIRECT_HOME = f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>MAXGEN — OpenGenealogyAI</title>
@@ -919,7 +960,8 @@ def main() -> None:
     build_versions()
     build_changelog()
     build_llms_txt(pages)
-    write(SITE / "index" / "index.html", REDIRECT_HOME)   # /index/ was a duplicate of the home page until 2026-11-16
+    write(SITE / "index" / "index.html", REDIRECT_HOME)
+    build_schema_folders()   # /index/ was a duplicate of the home page until 2026-11-16
     # sitemap
     urls = sorted({"/" + str(p.relative_to(SITE)).replace("\\", "/").replace("index.html", "")
                    for p in SITE.rglob("index.html") if ".git" not in p.parts})

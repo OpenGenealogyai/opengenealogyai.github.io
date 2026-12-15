@@ -39,6 +39,10 @@
     "sha256": "47365b38762032636b7799e8ea38a33535fb317079222f810613f7dcd10fd59c",
     "date": "2026-11-21"
   },
+  "/schemas/maxgen/v2/": {
+    "sha256": "86afc9dbe5093fa7640581069cdf191db5866c63ea2ce9d7f87d6857c0f79391",
+    "date": "2026-12-15"
+  },
   "/schemas/maxgroup/": {
     "sha256": "2bcb0a2eeab64d6303d0773b662bb8ab33e71c3fe026b7b8f3360ebd895e9339",
     "date": "2026-11-21"
