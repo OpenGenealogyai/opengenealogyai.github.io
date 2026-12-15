@@ -1,0 +1,118 @@
+{
+  "/": {
+    "sha256": "36ef46dff46f191ebe29b2612fd9be053feaad342ac33422e63470519d73f399",
+    "date": "2026-11-21"
+  },
+  "/changelog/": {
+    "sha256": "f0f626ab574907d90b13cfe78947c7e3bc8c1ce2441298efe8dbae0caf3121a6",
+    "date": "2026-11-21"
+  },
+  "/contribute/": {
+    "sha256": "7626e3748536eac391962f5e6729c42c51c8f382c8f4c9471f34809de02b7844",
+    "date": "2026-11-21"
+  },
+  "/faq/": {
+    "sha256": "c8e0b1ed7c9674c47781776b19b5ddc9f24724c02f85ceed468fa567bdc711b2",
+    "date": "2026-11-21"
+  },
+  "/governance/": {
+    "sha256": "cac87751964e976e2fc029ffba2a933fce1c08e6adf94684bb246c0e34ee8bd0",
+    "date": "2026-11-21"
+  },
+  "/license/": {
+    "sha256": "2a47510c79b9e60f90fde669d57aae8fa2360d0a944418ca7364bd960e2e77f3",
+    "date": "2026-11-21"
+  },
+  "/podcasts/": {
+    "sha256": "489ae29b4f9975c0564663ae6ef34f4d9ac8b94bac4ac87e0bf6a0150d79a051",
+    "date": "2026-11-21"
+  },
+  "/schemas/": {
+    "sha256": "a8c939db4c501f229570b27e417da80971912b640e3fb83ac6d91eb1a95734b4",
+    "date": "2026-11-21"
+  },
+  "/schemas/maxdna/": {
+    "sha256": "96b3a413a0229a04406f0bfe65f25eca1a6c568141b70044d5ff1a03193f742b",
+    "date": "2026-11-21"
+  },
+  "/schemas/maxevent/": {
+    "sha256": "47365b38762032636b7799e8ea38a33535fb317079222f810613f7dcd10fd59c",
+    "date": "2026-11-21"
+  },
+  "/schemas/maxgroup/": {
+    "sha256": "2bcb0a2eeab64d6303d0773b662bb8ab33e71c3fe026b7b8f3360ebd895e9339",
+    "date": "2026-11-21"
+  },
+  "/schemas/maxname/": {
+    "sha256": "846eb18dda3139834c1f31ef1151b88d471e264d6d3f3b471757f16d8bcac127",
+    "date": "2026-11-21"
+  },
+  "/schemas/maxperson/": {
+    "sha256": "ccd14fa0fd4be0d65144b12b297967783b962bfd2ba644b07865c1c45163236a",
+    "date": "2026-11-21"
+  },
+  "/schemas/maxplace/": {
+    "sha256": "6a0c21aa1d6ff95078a363ddcfffa0b8af34f3341bdcae7176b748ed52c1a942",
+    "date": "2026-11-21"
+  },
+  "/schemas/maxrecognition/": {
+    "sha256": "41d627119d6410dc2068d5fed35bdc25d6934b3f5004938c2c845d1070d102a9",
+    "date": "2026-11-21"
+  },
+  "/schemas/maxrecord/": {
+    "sha256": "2174665013196fc04760669a00f1a13dc1d5bab74847c3f3e4b89ccc8c1b77d8",
+    "date": "2026-11-21"
+  },
+  "/schemas/maxrelationship/": {
+    "sha256": "8bc07d9caf550bced39260a54b98023756032314d1f87f64b7a07d7b0c7971f1",
+    "date": "2026-11-21"
+  },
+  "/schemas/maxsource/": {
+    "sha256": "a36d163619dc3225b7490b0c6a2e4af4073d711836d4d5930e1c4fccfe889d9d",
+    "date": "2026-11-21"
+  },
+  "/schemas/maxtask/": {
+    "sha256": "3cb0b21f080530ad6845fe87b7a28122f14ba8243634dea555c8e050bab92b09",
+    "date": "2026-11-21"
+  },
+  "/schemas/v1.13/maxdna/": {
+    "sha256": "be1e12ab99eafd54b9bb2a404f18c3de9895f6fd16b8d3422da37e01d5865ec6",
+    "date": "2026-11-21"
+  },
+  "/schemas/v1.13/maxname/": {
+    "sha256": "f486eb48713fc8ae84657ae2ef61ef1556333695b929a6764cc2be5c26f056ff",
+    "date": "2026-11-21"
+  },
+  "/schemas/v1.13/maxperson/": {
+    "sha256": "6a08826e0343f4fe10526f36d3fa43b8159720f134389184c431f34041e12c58",
+    "date": "2026-11-21"
+  },
+  "/schemas/v1.13/maxrecognition/": {
+    "sha256": "9cce0abc079304581609be0537d5f2498d66c42c43cbe256733ff3095ab3bd26",
+    "date": "2026-11-21"
+  },
+  "/schemas/v1.13/maxrecord/": {
+    "sha256": "de87a70989814797aa0cf3350f62cfc8f5a21d20ab8723fdef072eba68e69a3d",
+    "date": "2026-11-21"
+  },
+  "/schemas/v1.13/maxsource/": {
+    "sha256": "9128610f6aba05f46beaf3d1b69731bcf0ea280440e3b35dca53b05a531ca336",
+    "date": "2026-11-21"
+  },
+  "/schemas/v1.13/maxtask/": {
+    "sha256": "11efc36a4c1721e654b56ad8ce4769bc0066b3b92afac168a326683ae1d04c74",
+    "date": "2026-11-21"
+  },
+  "/standard/": {
+    "sha256": "d29705b0a6d5e2239aa439ddf07bd845c9767f4a4954a25aaa6e1c89209593d1",
+    "date": "2026-11-21"
+  },
+  "/validator/": {
+    "sha256": "6cc3e6020acec003e890dc9049f7c5f8a850a4a6c0f96987a5f95586dc411f2d",
+    "date": "2026-11-21"
+  },
+  "/versions/": {
+    "sha256": "221f1d37ffb9bf32cf66be09c823102619784eb8edbff250e2a568892f8e5d29",
+    "date": "2026-11-21"
+  }
+}

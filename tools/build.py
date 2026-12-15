@@ -867,6 +867,38 @@ def build_llms_txt(pages) -> None:
     write(SITE / "llms.txt", "\n".join(lines))
 
 
+LASTMOD_FILE = CONTENT / "sitemap-lastmod.json"
+
+
+def lastmod_dates(urls: list) -> dict:
+    """<lastmod> for each sitemap URL: the day its page last changed. A page's fingerprint is remembered in
+    content/sitemap-lastmod.json; a new fingerprint gets today's date. A page seen for the first time takes the date of
+    its last git commit when the file is unchanged since then (so dates stay honest), otherwise today."""
+    import subprocess
+    known = json.loads(LASTMOD_FILE.read_text(encoding="utf-8")) if LASTMOD_FILE.exists() else {}
+    today = datetime.now(timezone.utc).date().isoformat()
+    out = {}
+    for u in urls:
+        f = SITE / ("index.html" if u == "/" else u.strip("/") + "/index.html")
+        if not f.exists():
+            continue
+        sha = hashlib.sha256(f.read_bytes()).hexdigest()
+        prev = known.get(u)
+        if prev and prev["sha256"] == sha:
+            out[u] = prev
+            continue
+        date = today
+        if not prev:
+            rel = str(f.relative_to(SITE))
+            run = lambda *a: subprocess.run(["git", "-C", str(SITE), *a], capture_output=True, text=True,
+                                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if run("diff", "--quiet", "HEAD", "--", rel).returncode == 0:
+                date = run("log", "-1", "--format=%cs", "--", rel).stdout.strip() or today
+        out[u] = {"sha256": sha, "date": date}
+    LASTMOD_FILE.write_bytes((json.dumps(out, indent=2) + "\n").encode("utf-8"))
+    return {u: v["date"] for u, v in out.items()}
+
+
 HIDDEN = ("/agents/", "/index/")   # not in the sitemap: the hidden beta kit page, and the old duplicate of the home page
 
 REDIRECT_HOME = f"""<!DOCTYPE html>
@@ -892,8 +924,9 @@ def main() -> None:
     urls = sorted({"/" + str(p.relative_to(SITE)).replace("\\", "/").replace("index.html", "")
                    for p in SITE.rglob("index.html") if ".git" not in p.parts})
     urls = [u for u in urls if not u.startswith(HIDDEN)]
+    dates = lastmod_dates(urls)
     sm = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + \
-         "".join(f"  <url><loc>{BASE_URL}{u}</loc></url>\n" for u in urls) + "</urlset>\n"
+         "".join(f"  <url><loc>{BASE_URL}{u}</loc><lastmod>{dates.get(u, '')}</lastmod></url>\n" for u in urls) + "</urlset>\n"
     write(SITE / "sitemap.xml", sm)
     robots = [
         "# opengenealogyai.org — everything here is public and meant to be read by people, search engines and AI.",
