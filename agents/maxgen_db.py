@@ -64,7 +64,7 @@ Schemas: --schemas <folder>, else a `schemas` folder next to this file, else ../
 # Copyright (c) 2026 OpenGenealogyAI Contributors. MIT License; see LICENSE.
 from __future__ import annotations
 
-__version__ = "1.2.0"   # the MAXGEN 2.0 kit helper; bump on any behaviour change
+__version__ = "1.3.0"   # the MAXGEN 2.0 kit helper; bump on any behaviour change
 MAXGEN_VERSION = "2.0"  # the stamp the kit writes on documents (2.1 schemas add only optional fields)
 # The newest minor version of the tree file this kit knows. 1 = the 1.2.0 bookkeeping (change log,
 # transaction stamps, action log, owner tables). A kit that knows less refuses to write such a file,
@@ -1091,7 +1091,10 @@ OWNER_MARK_KINDS = ("hold_back", "lock", "pick", "bookmark", "tag", "not_a_probl
                     "outside_holdings", "private", "main_photo", "main_copy",
                     # slice 48 (06 section 5): the person's own temple notes on a person (checked on FamilySearch,
                     # the never list); owner-only, never in a copy, an export or the agent's view
-                    "temple")
+                    "temple",
+                    # R-41 (QC's TO_PEDIGREE_005 2.1, 1.0.1): "I've checked this myself" on a person, a family link or a
+                    # record it rests on; its value names the review row the person's own check wrote (Gate.own_check)
+                    "checked")
 OWNER_TARGET_KINDS = ("person", "record", "relationship", "task", "source", "place", "group", "name", "event",
                       "dna_match", "claim", "branch")
 # Per-tree owner settings (design 00 8.5.2); they travel with the tree, never in a MAXGEN file.
@@ -1101,17 +1104,20 @@ OWNER_SETTING_KEYS = ("outgoing_mode", "incoming_default", "threshold", "chart_i
                       "colour_grandparent_lines", "origin_tree_labels", "prepared_for", "custom_fact_kinds",
                       "research_sites", "agent_batch_size", "spending_limit", "progress_preference",
                       "report_defaults", "map_view", "agent_view", "agent_dna_waits",
-                      # job 1.1 of slices 37 to 40 (Garlon's design question of slice 35, settled the safer way): a
+                      # job 1.1 of slices 37 to 40 (the owner's design question of slice 35, settled the safer way): a
                       # MAXGEN file's facts come in at Weak and its people may be living unless this is true
                       "maxgen_trust_living",
                       # slice 48 (06 section 5): "Show Latter-day Saint temple tools" (off unless true) and the temple
                       # tools' own choices (how firm a fact must be, tonight's batch, the reservation limit)
-                      "show_temple_tools", "temple_settings")
+                      "show_temple_tools", "temple_settings",
+                      # R-42 (QC's TO_PEDIGREE_005 2.3, 1.0.1): the person's one clear yes that their relatives who
+                      # have died may be shared (true); the private mark is then lifted for them (died_lift_on)
+                      "lift_private_died")
 OWNER_SETTING_VALUES = {"outgoing_mode": ("all_died", "all_except_held_back", "picked"),
                         "incoming_default": ("everything", "my_rules", "review"),
                         "chart_includes": ("checked_and_unchecked", "checked_only"),
                         "agent_view": ("no_living_no_dna", "everything"),
-                        # job 1.2 (Garlon's design question of slice 31, settled as yes): a DNA test an AI agent adds
+                        # job 1.2 (the owner's design question of slice 31, settled as yes): a DNA test an AI agent adds
                         # or changes counts nowhere until the person says yes; "off" lets an agent's test count at once
                         "agent_dna_waits": ("on", "off")}
 OWNER_BRANCH_KINDS = ("ancestors_of", "descendants_of", "whole_tree")
@@ -1120,7 +1126,7 @@ OWNER_LIST_KINDS = ("search", "fixed", "view", "book", "chart")   # chart: a sav
 OWNER_JSON_MAX = 65536          # the longest JSON value an owner row may hold
 TREE_KINDS = ("own", "friend", "one_name", "sample", "staging")
 # The meta allow-list (K-7): the only meta keys the Gate's set_tree_meta knows. tree_id is made once;
-# owner_key_check is written only with the owner key itself (upgrade).
+# owner_key_check is written only with the owner key itself (upgrade), or proved by the old key (change_owner_key).
 TREE_META_KEYS = ("tree_id", "tree_name", "home_person_id", "tree_kind", "owner_key_check")
 TREE_NAME_MAX = 120
 WRITER_CODES = ("you", "agent", "import", "quality_control", "genealogist", "orchestrator", "other")
@@ -1487,6 +1493,17 @@ def _astro(point):
     return 1 - y if point.get("epoch") == "bce" else y
 
 
+def _calendar_slack(calendar):
+    """Days a stated point may lie either way of its Gregorian reading because its calendar is uncertain: 13 when the
+    calendar is not stated (it may be Julian), 1 for the Swedish calendar, else 0. _point_range widens the point by it
+    both ways, so a point's latest possible first day is its widened first day plus twice the slack."""
+    if calendar in (None, "unknown", "other"):
+        return 13
+    if calendar == "swedish":
+        return 1
+    return 0
+
+
 def _point_range(point, calendar, precision):
     """(first day, last day) of one stated point, in Gregorian day numbers, plus a basis word."""
     y = _astro(point)
@@ -1530,10 +1547,9 @@ def _point_range(point, calendar, precision):
         hi = to_jdn(y + 1, m2 - 12, _mdays(y + 1, m2 - 12, julian)) if m2 > 12 else to_jdn(y, m2, _mdays(y, m2, julian))
     else:
         lo, hi = to_jdn(y, 1, 1), to_jdn(y, 12, 31)
-    if calendar == "swedish":
-        lo, hi = lo - 1, hi + 1
+    slack = _calendar_slack(calendar)
+    lo, hi = lo - slack, hi + slack
     if calendar in (None, "unknown", "other"):
-        lo, hi = lo - 13, hi + 13
         basis = "calendar_not_stated"
     return lo, hi, basis
 
@@ -1578,12 +1594,18 @@ def date_bounds(date, event_class="other", settings=None):
         width = settings["about_years_vital"] if event_class in VITAL_EVENTS else settings["about_years_other"]
     if width:
         lo, hi = _shift_years(lo, -width), _shift_years(hi, width)
+    # "before X" ends the day before X's LATEST possible first day, and "after X" starts the day after X's EARLIEST
+    # possible last day: an uncertain calendar widens X both ways (_point_range), so the open ends take the far side
+    # of that slack. (Before 2026-12-22 they took the near side: "before 2026" with no calendar ended on 18 Dec 2025,
+    # so a death that may be recent passed the temple waiting time early. Wider bounds are the safe side for the
+    # living rule, the waiting time and the permission notes alike.)
+    slack = 2 * _calendar_slack(cal)
     if modifier == "before":
-        return None, lo - 1
+        return None, lo + slack - 1
     if modifier == "by":
         return None, hi
     if modifier == "after":
-        return hi + 1, None
+        return hi - slack + 1, None
     if modifier == "from":
         return lo, None
     if modifier == "to":
@@ -1822,6 +1844,9 @@ class Ctx:
         self.restorable = set()         # (table, id) a Gate replace asked to put back whole on undo (doc_restore)
         self.extra_steps = []           # undo steps a Gate call names itself (an answer is withdrawn by a further review)
         self.undo_by_extra = False      # True when those steps are the whole undo (a proof applied or withdrawn)
+        self.lead_steps = []            # R-41: steps an undo runs last (a document's own check given again on redo)
+        self.own_rechecked = set()      # R-41: (table, id) checked again by the person in this same step (a document)
+        self.own_unchecked = set()      # R-41: (table, id) whose own check, given in such a step, this undo took back
         self._change_start = change_seq(self.con)
         self._annotation_start = int(self.con.execute("SELECT max(id) FROM annotation_log").fetchone()[0] or 0)
         sid = self.as_session or os.environ.get("MAXGEN_SESSION") or "-"
@@ -1933,8 +1958,12 @@ class Ctx:
                         was = self.con.execute("SELECT stage FROM temp.mg_old_stage WHERE tbl=? AND id=?",
                                                (tbl, key)).fetchone()
                         now_ = self.con.execute("SELECT stage FROM %s WHERE %s=?" % (tbl, KEY[kind]), (key,)).fetchone()
-                        if was and was[0] == "approved" and now_ and now_[0] == "staged":
-                            # first in the list, so undo (which runs backwards) brings the check back last
+                        if was and was[0] == "approved" and now_ and (
+                                (now_[0] == "staged" and (tbl, key) not in getattr(self, "own_unchecked", ())) or
+                                (now_[0] == "approved" and (tbl, key) in getattr(self, "own_rechecked", ()))):
+                            # first in the list, so undo (which runs backwards) brings the check back last (R-41: also
+                            # when the person's own check in this same step gave it back: undo takes that back first;
+                            # never when this is the undo of such a step, whose redo gives her check again itself)
                             steps.insert(0, {"op": "stage_restore", "kind": kind, "target": key, "old": "approved",
                                              "live": live_signature(kind, json.loads(old[0]))})
             elif tbl == "id_redirect":
@@ -1962,7 +1991,7 @@ class Ctx:
         # still exactly as this transaction left it, before any merge or withdrawal is taken back
         if getattr(self, "undo_by_extra", False):  # a Gate call that names its whole undo itself (a proof applied)
             return list(self.extra_steps)
-        return steps + restores + list(getattr(self, "extra_steps", []))
+        return list(getattr(self, "lead_steps", [])) + steps + restores + list(getattr(self, "extra_steps", []))
 
     def check_lock(self, kind, doc):
         """R-34: no session but the person's own (an AI, importer, sync or any other command-line session) changes a
@@ -3322,11 +3351,11 @@ def inferred_only(c) -> bool:
     return ev.get("kind") == "negative" or ev.get("about") == "absence"
 
 
-# R-38 (Probable Pedigree design 00 8.8a, Garlon's answer Died A, 2026-10-18: ON): the owner's own word that a
+# R-38 (Probable Pedigree design 00 8.8a, the owner's answer Died A: ON): the owner's own word that a
 # relative died, with no document, is recorded as the owner's assertion and the living answer goes with it. Such a
 # death claim cites the person's own typed record (capped at 0.4 like every own-word claim) and is filed under an
 # ``owner_death`` task that carries the person's recorded yes (Gate.owner_death). It is always shown as "Marked as
-# died by you · not checked by Quality Control".
+# died by you · not checked yet".
 OWNER_DEATH_ON = True
 
 
@@ -3455,13 +3484,13 @@ def seed_living(ctx, answers, seq, day) -> bool:
     return True
 
 
-# R-39 (design 00 8.8a, Garlon's answer Checking A, 2026-10-18: ON): an ancestor whose recorded birth is more than
+# R-39 (design 00 8.8a, the owner's answer Checking A: ON): an ancestor whose recorded birth is more than
 # 110 years ago, or whose recorded marriage or child's birth is more than 90 years ago, may be shared as having
 # died, even when those dates come only from an imported tree or are not yet checked. With R-40 off (DATES_A_ON
 # False) only sharing reads it (private_now); with R-40 on the living answer reads it too.
 VERY_OLD_ON = True
 
-# R-40 (design 00 8.8a, Garlon's answer Dates A, 2026-11-08: ON): in the program's living answer a person is not
+# R-40 (design 00 8.8a, the owner's answer Dates A: ON): in the program's living answer a person is not
 # living now when, besides the four rules of 4.2 (unchanged), recorded dates of ANY evidence but DNA -- imported and
 # unchecked ones included -- say so: (i) a death-type claim with a year in its date; (ii) a birth-type claim whose
 # latest possible year is 110 or more years back (judged on the latest year over the person's dated births, as
@@ -3469,7 +3498,7 @@ VERY_OLD_ON = True
 # program shows and what it shares agree. Text-only dates, claims worked out from absence, and DNA never count. A
 # stored is_living true is a floor that beats clauses (i) and (iii) (only R-38, the owner's own word, and R-40b, below,
 # beat the floor), and a stored false is still never permission on its own.
-# R-40b (Garlon, 2026-11-08, "we need to make sure we're using common sense"): clause (ii) ALSO beats a stored
+# R-40b (the owner's common-sense rule): clause (ii) ALSO beats a stored
 # is_living true -- a person recorded as born 110 or more years ago (latest possible year, any evidence but DNA) is not
 # living even when the stored flag says so; the order is R-38 (the owner's word), then (ii), then the floor, then the
 # four rules, (i) and (iii) as before. Sharing reads it too (shared_as_living). A recorded death year, or an old
@@ -3513,18 +3542,18 @@ def latest_dated_birth_year(ctx, pid):
         if not cls or not _dated_claim(c):
             continue
         lo, hi = year_span(c.get("date"), cls, ctx.settings)
-        if lo is None or hi is None:
-            continue        # an open start or no bounds counts as undated (3.2 rule 7)
-        best = hi if best is None else max(best, hi)
+        if hi is None:
+            continue        # no end: undated for this clause; an open start counts by its end, "before 1850" was in
+        best = hi if best is None else max(best, hi)       # 1849 at the latest (QC's TO_PEDIGREE_012 section 5)
     return best
 
 
 def _born_long_ago(ctx, pid) -> bool:
     """R-40 clause (ii): the LATEST possible year over the person's live, dated birth-type claims (any evidence but
     DNA, imported and unchecked included; not text only, not worked out from absence) is living_years_birth (110) or
-    more years before today's year. False when no birth is dated and when the births have an open end ("before
-    1850": the latest year is unknown). The DATES_A_ON switch is read by the callers (birth_beats_floor,
-    dated_reason), not here."""
+    more years before today's year. False when no birth is dated and when a birth has no end ("after 1850"); a birth
+    with an open start counts by its end ("before 1850" was in 1849 at the latest: QC's TO_PEDIGREE_012 section 5).
+    The DATES_A_ON switch is read by the callers (birth_beats_floor, dated_reason), not here."""
     pid = ctx.resolve(pid)
     key = ("born_long_ago", pid)
     if key in ctx._living:
@@ -3590,7 +3619,7 @@ def latest_dated_birth_start(ctx, pid):
 
 
 def birth_contradicted(ctx, pid) -> bool:
-    """R-40b's common-sense guard (Garlon, 2026-11-08): True when something the same person has recorded shows them
+    """R-40b's common-sense guard (the owner's rule): True when something the same person has recorded shows them
     alive MORE than living_years_birth (110) years after their latest recorded birth year -- an impossible age, so the
     birth is most likely a mistyped year (1891 for 1981) and cannot be taken to outweigh a stored living flag. The
     evidence is live, dated (a year, or a start year), of any evidence but DNA, imported and unchecked included, not
@@ -3639,7 +3668,7 @@ def birth_contradicted(ctx, pid) -> bool:
 
 
 def birth_beats_floor(ctx, pid) -> bool:
-    """R-40b (Garlon, 2026-11-08: "we need to make sure we're using common sense"): a recorded birth whose latest
+    """R-40b (the owner's common-sense rule): a recorded birth whose latest
     possible year is 110 or more years back (clause (ii) of R-40, any evidence but DNA, imported and unchecked
     included) beats a stored is_living true: the person is not living, and is not shared as living, even though the
     flag says so -- unless the same person's other dated records show them alive after that age (``birth_contradicted``:
@@ -3651,11 +3680,20 @@ def birth_beats_floor(ctx, pid) -> bool:
 
 def floor_stands(ctx, pid, doc=None) -> bool:
     """The stored is_living true floor as every reader of it outside person_living_now reads it (sharing, the doctor's
-    report, the agent's view, the names kept out of text): true when the person's document says living and R-40b does
-    not beat it with a recorded birth 110 or more years back."""
+    report, the agent's view, the names kept out of text): true when the person's document says living, R-40b does
+    not beat it with a recorded birth 110 or more years back, and the person's own mark as died does not beat it
+    (death_beats_floor)."""
     if doc is None:
         doc = ctx.doc("person", ctx.resolve(low(pid)))
-    return bool(doc and doc.get("is_living")) and not birth_beats_floor(ctx, pid)
+    return bool(doc and doc.get("is_living")) and not birth_beats_floor(ctx, pid) and not death_beats_floor(ctx, pid)
+
+
+def death_beats_floor(ctx, pid) -> bool:
+    """DEC-237 ("her last word counts"): once the person marks someone as died, with a recorded year of death or a
+    birth 110 or more years back (DIED_SHOWN_BY), the stored is_living mark (her first answer, or an importer's) no
+    longer holds them back. Undoing the mark brings it back."""
+    p = ctx.resolve(low(pid))
+    return owner_marked_dead(ctx, p) and dated_reason(ctx, p) in DIED_SHOWN_BY
 
 
 def very_old(ctx, pid) -> bool:
@@ -3955,18 +3993,23 @@ def claim_private(ctx, holder_kind, holder, list_name, claim, shareable=True, de
         return True     # nor from the record of an adoption, a guardianship or a fostering (F-208; slice 32)
     if ev.get("basis") == "document":
         rec = ctx.doc("record", ctx.resolve(ev.get("source_record_id")))
-        if (rec is None or rec.get("redistribution_license") == "tier2-private"
+        # R-42: under the person's yes, a fact resting on their own words, held by lifted people only, is judged by the
+        # living rule: the record's default licence and the living floors of the mentions it cites no longer hold it
+        own = rec is not None and holder_lifted(ctx, holder_kind, holder) and own_words_record(ctx, rec)
+        if (rec is None or (rec.get("redistribution_license") == "tier2-private" and not own)
                 or rec.get("record_type") == "dna_match_list"):
             return True
         stated = ctx.doc("record", ev.get("source_record_id")) or rec
         for mid in (ev.get("mention_id"), ev.get("subject_mention_id")):
-            if mid and (mention_of(stated, mid) or {}).get("is_living", True):
+            if mid and (mention_of(stated, mid) or {}).get("is_living", True) and \
+                    not (own and mention_lifted(ctx, rec["record_id"], mid)):
                 return True
         for p in claim.get("partners_as_recorded") or []:
-            if p.get("mention_id") and (mention_of(stated, p["mention_id"]) or {}).get("is_living", True):
+            if p.get("mention_id") and (mention_of(stated, p["mention_id"]) or {}).get("is_living", True) and \
+                    not (own and mention_lifted(ctx, rec["record_id"], p["mention_id"])):
                 return True
-    if ev.get("basis") == "imported":
-        return True     # an imported tree file is tier2-private (4.4 rule 2)
+    if ev.get("basis") == "imported" and not holder_lifted(ctx, holder_kind, holder):
+        return True     # an imported tree file is tier2-private (4.4 rule 2), unless the person's yes lifts it (R-42)
     alive = shared_as_living if shareable else person_living_now      # R-39: sharing reads very_old (R-40: both)
     if holder_kind == "person":
         return alive(ctx, holder["person_id"])
@@ -3987,6 +4030,166 @@ def shared_as_living(ctx, pid) -> bool:
     if doc is None or floor_stands(ctx, pid, doc):        # unknown, or the stored living floor: living
         return True
     return person_living_now(ctx, pid) and not very_old(ctx, pid)
+
+
+# R-42 (QC's TO_PEDIGREE_005 2.3, DEC-128; 1.0.1): the person's one clear yes, the owner setting lift_private_died, which
+# only their own session with the owner key writes (R-33). Everything a person types or brings in starts private (a
+# tier2-private licence, living floors, an imported tree's facts), so nobody would ever leave. With the yes that private
+# mark is lifted, when read, for each person the living rule calls deceased -- the living answer and sharing both
+# (person_living_now false and shared_as_living false) -- and for what names only such people: their documents of the
+# person's own words (typed in the program), their family links, and the facts of an imported tree held by them. The
+# living rule itself is not touched: anyone it cannot call deceased stays private, and so does whatever names them.
+# Never lifted: a private flag, the person's own private choice on a document (or any sharing decision of theirs on it),
+# a file's own RESN, DNA, health conditions, adoptions, ordinances, events, sources and an imported tree's own file.
+
+def died_lift_on(ctx) -> bool:
+    """R-42: the person said yes to sharing their relatives who have died, in a tree a program owns (owner key check)."""
+    cache = _outgoing(ctx)
+    if "died_lift" not in cache:
+        try:
+            owned = ctx.con.execute("SELECT 1 FROM meta WHERE key='owner_key_check' AND value IS NOT NULL AND "
+                                    "value != ''").fetchone() is not None
+        except sqlite3.Error:
+            owned = False
+        cache["died_lift"] = owned and owner_settings(ctx.con).get("lift_private_died") is True
+    return cache["died_lift"]
+
+
+def lifted_person(ctx, pid) -> bool:
+    """R-42: under the person's yes, someone whose private mark is lifted (``died_shown``)."""
+    return died_lift_on(ctx) and died_shown(ctx, pid)
+
+
+# R-42, as QC's DEC-217 limits it (TO_PEDIGREE_007, 23 Dec 2026): the person's own word that a relative died (R-38) lets
+# the yes share them only when something shows it -- a recorded death year, or a birth 110 or more years back (R-40's
+# clauses (i) and (ii), ``dated_reason``). Someone typed in as having died with neither stays private whatever is
+# pressed; adding the year lets them be shared. A program reads it before the yes too, to say who the yes would include.
+DIED_SHOWN_BY = ("death", "birth")
+
+
+def died_shown(ctx, pid) -> bool:
+    """R-42 (DEC-217): someone the person's yes shares, whether or not it is given yet: no private flag, the living rule
+    calls them deceased (the living answer and sharing both), and, when their death rests on the person's own word
+    (R-38), a recorded death year or a birth 110 or more years back shows it."""
+    pid = ctx.resolve(low(pid))
+    doc = ctx.doc("person", pid)
+    if doc is None or doc.get("is_private") or shared_as_living(ctx, pid) or person_living_now(ctx, pid):
+        return False
+    return dated_reason(ctx, pid) in DIED_SHOWN_BY or not owner_marked_dead(ctx, pid)
+
+
+def _all_lifted(ctx, ids) -> bool:
+    ids = [i for i in ids if i]
+    return bool(ids) and all(lifted_person(ctx, p) for p in ids)
+
+
+def holder_lifted(ctx, holder_kind, holder) -> bool:
+    """R-42: everyone a claim's holder stands for is lifted (a person; a family's partners; both people of a link)."""
+    if not holder or not died_lift_on(ctx):
+        return False
+    if holder_kind == "person":
+        return lifted_person(ctx, holder["person_id"])
+    if holder_kind == "relationship":
+        if holder.get("kind") == "family":
+            return _all_lifted(ctx, partner_ids(ctx, holder))
+        return _all_lifted(ctx, relationship_persons(ctx, holder))
+    return False
+
+
+def own_words_record(ctx, doc) -> bool:
+    """R-42: a record of the person's own words that the program keeps private by default (typed in Probable Pedigree,
+    or their first interview), on which they never made a sharing choice of their own ("Mark private" keeps the licence
+    it had beside it; any step toward sharing is a document_sharing decision)."""
+    if not isinstance(doc, dict) or doc.get("record_type") != "other" or \
+            (doc.get("source_classification") or {}).get("source") != "authored":
+        return False
+    ext = doc.get("extensions") or {}
+    pp = ext.get("probable_pedigree") or {}
+    if "licence_before" in pp or not ("how_known" in pp or "person_page" in ext):
+        return False
+    rid = low(doc.get("record_id") or "")
+    cache = _outgoing(ctx).setdefault("sharing_choice", {})
+    if rid not in cache:
+        try:
+            cache[rid] = ctx.con.execute("SELECT 1 FROM max_task WHERE payload_kind='document_sharing' AND "
+                                         "json_extract(doc, '$.payload.record_id') = ? LIMIT 1", (rid,)).fetchone() \
+                is not None
+        except sqlite3.Error:
+            cache[rid] = True
+    return not cache[rid]
+
+
+def mention_lifted(ctx, record_id, mention_id) -> bool:
+    """R-42: a mention on one of the person's own-words records stands only for lifted people: the person it is linked
+    to, and the holders of every live claim citing it. A mention nobody stands for keeps its living floor."""
+    if not died_lift_on(ctx) or not mention_id:
+        return False
+    rid = ctx.resolve(low(record_id))
+    cache = _outgoing(ctx).setdefault("mention_lifted", {})
+    key = (rid, str(mention_id))
+    if key not in cache:
+        busy = ctx.__dict__.setdefault("_mention_busy", set())     # this reader's own (DEC-237: a half-made answer in
+        if key in busy:                                             # the table every reader of this state shares was
+            return False                                            # read as the answer by another): a loop fails
+        busy.add(key)                                               # closed, for this reader only
+        try:
+            cache[key] = _mention_lifted_now(ctx, rid, mention_id)
+        finally:
+            busy.discard(key)
+    return cache[key]
+
+
+def _mention_lifted_now(ctx, rid, mention_id) -> bool:
+    """``mention_lifted`` worked out: the people the mention stands for, every one of them lifted."""
+    rec = ctx.doc("record", rid)
+    m = mention_of(rec or {}, mention_id)
+    ids = []
+    if m is not None and m.get("status", "active") == "active":
+        linked = ((m.get("extensions") or {}).get("probable_pedigree") or {}).get("person_id")
+        if isinstance(linked, str):
+            ids.append(ctx.resolve(low(linked)))
+        rids = sorted(ctx.merged_into(rid) | {rid})
+        for r in ctx.con.execute("SELECT holder_table, effective_holder_id FROM claim_index WHERE source_record_id "
+                                 "IN (%s) AND mention_id=? AND status IN ('proposed','proven','disputed')"
+                                 % ",".join("?" * len(rids)), rids + [str(mention_id)]).fetchall():
+            if r["holder_table"] == "max_person":
+                ids.append(r["effective_holder_id"])
+            elif r["holder_table"] == "max_relationship":
+                rel = ctx.doc("relationship", r["effective_holder_id"])
+                if not rel:
+                    ids.append(None)
+                else:
+                    ids += partner_ids(ctx, rel) if rel.get("kind") == "family" else relationship_persons(ctx, rel)
+            else:
+                ids.append(None)
+    return None not in ids and _all_lifted(ctx, ids)
+
+
+def _floor_lifted(ctx, record_id, mention_id) -> bool:
+    """R-42: a mention on one of the person's own-words records whose living floor her yes lifts (``mention_lifted``)."""
+    rec = ctx.doc("record", ctx.resolve(low(record_id)))
+    return rec is not None and own_words_record(ctx, rec) and mention_lifted(ctx, rec["record_id"], mention_id)
+
+
+def default_private_lifted(ctx, kind, doc) -> bool:
+    """R-42: the private mark the program put on a document by default no longer holds it back, under the person's
+    yes: a person who is lifted; a record of their own words whose every mention stands only for lifted people; a
+    family link whose people (a family: its partners) are all lifted."""
+    if not died_lift_on(ctx) or doc.get("is_private"):
+        return False
+    if kind == "person":
+        return lifted_person(ctx, doc["person_id"])
+    if kind == "record":
+        if not own_words_record(ctx, doc):
+            return False
+        mentions = [m for m in doc.get("persons_mentioned") or [] if m.get("status", "active") == "active"]
+        return bool(mentions) and all(mention_lifted(ctx, doc["record_id"], m.get("mention_id")) for m in mentions) \
+            and _all_lifted(ctx, record_persons(ctx, doc["record_id"]))
+    if kind == "relationship":
+        if doc.get("kind") == "family":
+            return _all_lifted(ctx, partner_ids(ctx, doc))
+        return _all_lifted(ctx, relationship_persons(ctx, doc))
+    return False
 
 
 _SHARED: dict = {}      # (tree file, its newest change, its id, today) -> what reading contexts of that state worked out
@@ -4395,22 +4598,25 @@ def private_now(ctx, kind, doc) -> bool:
     page uses it."""
     if kind in ("task", "dna"):
         return True
-    if doc.get("redistribution_license") == "tier2-private" or doc.get("is_private"):
-        return True                     # a tier2-private licence or a private flag is private on every kind
+    if doc.get("is_private"):
+        return True                     # a private flag is private on every kind
+    lifted = default_private_lifted(ctx, kind, doc)     # R-42: the program's own private mark, under the person's yes
+    if doc.get("redistribution_license") == "tier2-private" and not lifted:
+        return True                     # a tier2-private licence is private on every kind
     if kind == "person":
         return shared_as_living(ctx, doc["person_id"])
     if kind == "record":
-        if doc.get("record_type") == "dna_match_list" or living_now(ctx, "record", doc):
-            return True
+        if doc.get("record_type") == "dna_match_list" or (not lifted and living_now(ctx, "record", doc)):
+            return True                 # (lifted: every mention and person it names is deceased by the living rule)
         if doc.get("record_type") == "life_story" and _story_names_hidden(ctx, doc):
             return True                 # a story's words naming someone who may not be named (slice 23)
         return any(_person_private(ctx, p) for p in record_persons(ctx, doc["record_id"]))
     if kind == "relationship":
         if doc.get("kind") == "family":
-            return bool(doc.get("is_living_flag")) or any(person_living_now(ctx, p) or _person_private(ctx, p)
-                                                          for p in partner_ids(ctx, doc))
-        return living_now(ctx, "relationship", doc) or any(_person_private(ctx, p) for p in
-                                                           relationship_persons(ctx, doc) if p)
+            return (bool(doc.get("is_living_flag")) and not lifted) or any(
+                person_living_now(ctx, p) or _person_private(ctx, p) for p in partner_ids(ctx, doc))
+        return living_now(ctx, "relationship", dict(doc, is_living_flag=False) if lifted else doc) or any(
+            _person_private(ctx, p) for p in relationship_persons(ctx, doc) if p)
     if kind == "place":
         ids = ctx.merged_into(doc["place_id"])        # a merged place keeps the stricter of every place merged into it
         docs = [doc] + [d for d in (ctx.doc("place", i) for i in ids if i != low(doc["place_id"])) if d]
@@ -7272,8 +7478,11 @@ def person_display(ctx, pid, shareable=False):
 def shareable_parents(ctx, s, shown):
     """9.4: on the shareable page a parent is drawn only from live, checked, non-private facts of types
     other than adoptive, foster, guardian and sealing; solid for birth_parent, dotted otherwise. A
-    candidate (alternative_hypothesis) set is never drawn."""
-    if s.get("is_private") or s.get("is_living_flag") or s.get("set_kind") == "alternative_hypothesis":
+    candidate (alternative_hypothesis) set is never drawn. A set that kept the living mark it was typed in or
+    brought in with is drawn once the person's yes lifts the link of every parent shown (R-42, DEC-237)."""
+    if s.get("is_private") or s.get("set_kind") == "alternative_hypothesis":
+        return []
+    if s.get("is_living_flag") and not living_set_lifted(ctx, s, shown):
         return []
     out = []
     for p in s["parents"]:
@@ -7290,6 +7499,15 @@ def shareable_parents(ctx, s, shown):
             q["link_confidence"] = max(float(f.get("confidence") or 0) for f in ok)
             out.append(q)
     return out
+
+
+def living_set_lifted(ctx, s, shown) -> bool:
+    """DEC-237: a parent set's living mark from the day it was typed in or brought in no longer hides its links when
+    the person's yes is on (R-42) and her yes lifts the link of every parent shown."""
+    if not died_lift_on(ctx):
+        return False
+    links = [ctx.doc("relationship", p["link_id"]) for p in s["parents"] if p["person_id"] in shown]
+    return bool(links) and all(d is not None and default_private_lifted(ctx, "relationship", d) for d in links)
 
 
 def chart_persons(con_or_ctx, mode="preferred", picks=None, *, approved_only=True, shareable=False):
@@ -7804,7 +8022,7 @@ class TreeSnapshot:
                 out["birth_hi"] = hi
         if cls and _dated_claim(c):                          # R-40 (ii), (iii): any evidence but DNA
             lo, hi = year_span(c.get("date"), cls, self.settings)
-            if lo is not None and hi is not None:
+            if hi is not None:                               # an open start counts by its end (QC's 012 section 5)
                 out["birth_hi_dated"] = hi
             if lo is not None:                               # R-40b's guard, as a child's birth: the start year
                 out["birth_lo_dated"] = lo
@@ -8281,8 +8499,16 @@ def prefer_membership(ctx, membership_id, task_id):
     recompute_preferred(ctx, m["child_id"], task_id, reason="link")
 
 
+# R-41 (QC's TO_PEDIGREE_005 2.1, 1.0.1): the review rows of the person's own check ("I've checked this myself") carry
+# this name, and only the Gate's own_check writes it; the command line, an AI agent's, may not review under it.
+OWN_CHECK_BY = "you"
+
+
 def cmd_review(ctx, a):
     ctx.require_session()
+    if " ".join(str(a.by or "").split()).casefold() in (OWN_CHECK_BY, "the person", "checked by you"):
+        refuse("--by %r is kept for the person's own check in Probable Pedigree; an AI agent reviews under its own role "
+               "name, such as \"Quality Control\"" % a.by, "R-41")
     kind = ctx.kind_of_id(a.id)
     if kind not in STAGED_KINDS:
         refuse("%s is not a record, person, relationship, place, group or DNA test in this database" % a.id)
@@ -9960,7 +10186,9 @@ def _init_on(con, db, kind) -> str:
         for k, v in defaults.items():
             if k not in have:
                 con.execute("INSERT INTO meta(key,value) VALUES (?,?)", (k, str(v)))
-        con.execute("INSERT INTO run_log(at,kind,detail) VALUES (?,?,?)", (now(), "init", str(db)))
+        # only the file's name: its folder holds the person's Windows user name, and the log goes along with every
+        # copy of the file (the shop's QC, 23 Dec 2026)
+        con.execute("INSERT INTO run_log(at,kind,detail) VALUES (?,?,?)", (now(), "init", Path(os.fspath(db)).name))
         for stmt in trigger_ddl():        # last: the file's own birth is not a change to log
             con.execute(stmt)
         con.execute("COMMIT")
@@ -10018,7 +10246,7 @@ def cmd_kit_hash(ctx, a):
 # ------------------------------------------------------------------ DNA: what counts, withdrawal, erasure (K-24,
 # K-28, K-29; Probable Pedigree design 00 8.2 SF-4 and SF-8, 02 A-14; rule R-36)
 
-# R-36 (design 00 8.8a, Garlon's answer Erase A, 2026-10-18: ON): a DNA test whose agreement the person withdrew is
+# R-36 (design 00 8.8a, the owner's answer Erase A: ON): a DNA test whose agreement the person withdrew is
 # erased for good ERASE_AFTER_DAYS days later, unless they chose "Keep my DNA test" before then. It is the one
 # exception to "withdraw, never delete" (P-09): genetic results are living people's most private data.
 ERASE_DNA_ON = True
@@ -10361,8 +10589,8 @@ def cmd_status(ctx, a):
     if prefs:                                      # K-20: the person's research preferences, for the agent to follow
         print("  the person's research preferences: %s" % json.dumps(prefs, ensure_ascii=False, sort_keys=True))
     if getattr(ctx, "agent_hides", False):
-        print("  living relatives, DNA and health conditions are kept from your AI agent (Probable Pedigree: "
-              "For your AI agent)")
+        print("  living relatives, DNA and health conditions are kept from your AI assistant (Probable Pedigree: "
+              "For your AI assistant)")
     for kind in KEY:
         t = TABLE[kind]
         if kind in STAGED_KINDS:
@@ -10630,7 +10858,8 @@ def shareable_doc(ctx, kind, doc):
             return None
         out["children"] = [m for m in out.get("children") or []
                            if m.get("status", "active") == "active" and m["set_kind"] not in DASHED_SETS + ADOPTION_SET_KINDS
-                           and not m.get("is_private") and not m.get("is_living_flag")
+                           and not m.get("is_private") and (not m.get("is_living_flag") or (   # R-42: lifted people only
+                               lifted_person(ctx, m["child_id"]) and _all_lifted(ctx, partner_ids(ctx, doc))))
                            and not person_living_now(ctx, m["child_id"])
                            and not _person_private(ctx, m["child_id"])]
         if not out["children"]:
@@ -10670,7 +10899,15 @@ def shareable_doc(ctx, kind, doc):
     if out.get("source_url", "").lower().startswith("file:"):
         out.pop("source_url")
     _drop_private_notes(out)
+    # R-43: the person goes out under their own recorded name, even when someone who may not be named has exactly that
+    # name; every other word of it is cleaned as before (a stand-in such as "Mrs. Tobias Marrowby" is not their name)
+    names = [(h, k, h[k]) for c in out.get("name_assertions") or [] if c.get("name_status", "known") == "known"
+             for h, k in _name_texts(c)] if kind == "person" else []
     _scrub_free_text(ctx, out)
+    if names:
+        own = own_name_runs(ctx, [doc["person_id"]])
+        for h, k, v in names:
+            h[k] = scrub_secrets(ctx, scrub_names(ctx, v, own=own))
     _drop_refs(out, ordinance_records(ctx))
     if kind == "record" and out.get("transcription_parts") and out.get("transcription_sha256"):
         out["transcription_sha256"] = hashlib.sha256(canon(out["transcription_parts"]).encode("utf-8")).hexdigest()
@@ -11316,8 +11553,14 @@ def _name_words(ctx) -> tuple:
             else:
                 (living if alive else other).update(words)
                 hidden_full.update(fulls)
-        for (written,) in ctx.con.execute("SELECT name_as_written FROM mention_index WHERE is_living = 1 AND "
-                                          "name_as_written IS NOT NULL"):
+        # R-42 (DEC-217): under the person's yes, the living floor raised on her own words about a relative while they
+        # looked alive (before the death was typed) names nobody living once that relative is lifted: not a namesake
+        own = {r[0] for r in ctx.con.execute("SELECT record_id FROM max_record WHERE record_type='other'")} \
+            if died_lift_on(ctx) else set()
+        for rid, mid, written in ctx.con.execute("SELECT record_id, mention_id, name_as_written FROM mention_index "
+                                                 "WHERE is_living = 1 AND name_as_written IS NOT NULL"):
+            if rid in own and _floor_lifted(ctx, rid, mid):
+                continue
             words = _claim_name_words({"name_as_written": written})     # living people known only from a record
             runs = {r for r in _runs(written) if len(r) >= 2}
             if SIBLING_LABEL.match(written):        # a sibling placeholder mentioned by its label (slices 57 to 59)
@@ -11484,10 +11727,12 @@ def _hit_tables(ctx, everyone) -> tuple:
     return cache[key]
 
 
-def name_hits(ctx, text, everyone=False) -> list:
+def name_hits(ctx, text, everyone=False, own=frozenset()) -> list:
     """Each place in ``text`` that names someone: (start, end, who), who being "living" (a person living now or
     unsure), "hidden" (anyone else who may not be named), "shown" (only with ``everyone``: a person who may be named),
-    or "mixed" (a word of letters from more than one alphabet, which could hide a name).
+    or "mixed" (a word of letters from more than one alphabet, which could hide a name). With ``own`` (R-43, the
+    whole names ``own_name_runs`` gives for the people a copy names), a place written as one of those whole names is
+    that person's own name and no hit, even when someone who may not be named has exactly that name.
 
     - **Written any way:** invisible characters are taken out first; accents, strokes and look-alike letters of other
       alphabets are folded; case is ignored; a plural or a possessive counts as the name; letters spelt out one at a
@@ -11645,7 +11890,51 @@ def name_hits(ctx, text, everyone=False) -> list:
             i += found[3]
             continue
         i += 1
+    if own:
+        hits = [h for h in hits if h[2] == "mixed" or not _own_span(text, h[0], h[1], own)]
     return hits
+
+
+# R-43 (QC's TO_PEDIGREE_010 section 3, DEC-237 point 8.1; 1.0.1): someone who may be shared goes out under their own
+# recorded name, in the page, the charts, the reports, the website and the data files, even when a living relative (or
+# anyone else who may not be named) has exactly the same name: a whole name of theirs, as the name claims a copy to
+# share keeps give it, is that person where the program writes it as their name. The rule for free text stays (F-310):
+# words of a note, a document or a story that name, by a whole name, someone who may not be named and who has a namesake
+# who may be are still left out whole, for nothing says which of the two they mean.
+
+def own_name_runs(ctx, pids) -> frozenset:
+    """R-43: the whole names the people ``pids`` go out under, as sorted runs of folded words (both spellings,
+    ``_runs``): of each known, live name claim a copy to share keeps of theirs, the name as written, the given name with
+    the surname, and its translations. Nothing for someone who may not leave. Worked out once per person and state."""
+    cache = _outgoing(ctx).setdefault("own_runs", {})
+    out: set = set()
+    for p in pids or ():
+        pid = ctx.resolve(low(p)) if p else ""
+        got = cache.get(pid)
+        if got is None:
+            got = set()
+            doc = ctx.doc("person", pid) if pid else None
+            if doc is not None and person_may_leave(ctx, doc):
+                for ln, c, holder in effective_claims(ctx, "person", pid):
+                    if ln != "name_assertions" or c.get("name_status", "known") != "known" or \
+                            claim_private(ctx, "person", holder, ln, c):
+                        continue
+                    texts = [c.get("name_as_written")]
+                    if c.get("given_name") and c.get("surname"):
+                        texts.append("%s %s" % (c["given_name"], c["surname"]))
+                    texts += [t.get("text") for t in c.get("translations") or [] if isinstance(t, dict)]
+                    for t in texts:
+                        got |= {tuple(sorted(r)) for r in _runs(t) if r}
+            got = cache[pid] = frozenset(got)
+        out |= got
+    return frozenset(out)
+
+
+def _own_span(text: str, start: int, end: int, own) -> bool:
+    """R-43: the words text[start:end] are, as a whole, one of the whole names ``own`` holds (in any order: "Marrowby,
+    Ezra" is Ezra Marrowby)."""
+    words = NAME_TOKEN.findall(text[start:end])
+    return bool(words) and any(tuple(sorted(fold_forms(w)[-1 if k else 0] for w in words)) in own for k in range(2))
 
 
 _EPONYM_ALONE = frozenset(("raynaud", "asperger", "alzheimer", "parkinson", "crohn", "huntington", "hodgkin",
@@ -11670,8 +11959,9 @@ def eponym_run(text: str, toks: list, folded: list, i: int, named=frozenset()) -
     return 0
 
 
-def _namesake(ctx, text) -> bool:
-    """The text names, by a whole name, someone who may not be named and who has a namesake who may be."""
+def _namesake(ctx, text, own=frozenset()) -> bool:
+    """The text names, by a whole name, someone who may not be named and who has a namesake who may be; with ``own``
+    (R-43), not where those words are one of the whole names ``own`` holds."""
     cache = _outgoing(ctx)
     if "namesakes" not in cache:            # the shared whole names by length, made once per read context
         _l, _o, _s, hidden_full, shown_full = _name_words(ctx)
@@ -11683,7 +11973,8 @@ def _namesake(ctx, text) -> bool:
     if not by_len:
         return False
     words = tuple(fold_word(t[2]) for t in _tokens(plain_text(text)))
-    return any(frozenset(words[i:i + n]) in runs for n, runs in by_len.items() for i in range(len(words) - n + 1))
+    return any(frozenset(words[i:i + n]) in runs and not (own and tuple(sorted(words[i:i + n])) in own)
+               for n, runs in by_len.items() for i in range(len(words) - n + 1))
 
 
 def has_namesakes(ctx) -> bool:
@@ -11714,7 +12005,7 @@ def outgoing_digest(ctx) -> str:
              sorted(sorted(sorted(r) for r in v) for v in (_outgoing(ctx).get("namesakes") or {}).values()),
              sorted(_living_place_names(ctx)), sorted(_written_runs(ctx))] + [sorted(map(repr, p)) for p in places] + [
              sorted(ordinance_records(ctx)), sorted(_outgoing(ctx).get("held_back") or ()), outgoing_mode(ctx),
-             sorted(picked_people(ctx))]
+             sorted(picked_people(ctx)), died_lift_on(ctx)]
     h = hashlib.sha256()
     _feed_repr(h, parts)
     return h.hexdigest()
@@ -11744,20 +12035,21 @@ def held_back_whole(ctx, text) -> bool:
 _REPLACED = re.compile(r"\((?:living relative|a relative)\)(?:[\s'’,-]+\((?:living relative|a relative)\))+")
 
 
-def scrub_names(ctx, text, everyone=False) -> str:
+def scrub_names(ctx, text, everyone=False, own=frozenset()) -> str:
     """Text with every place that names a person who may not be named replaced by "(living relative)" (living or
     unsure) or "(a relative)" (held back or removed), found as ``name_hits`` finds them (00 4.5.1 g). A word some
     shareable person also bears is kept unless it is part of a hidden person's whole name, but text naming a hidden
     person whose whole name a shareable person shares is left out whole: it cannot be cleaned (a living namesake,
     F-310). With ``everyone`` every name of anyone is replaced (the doctor's version uses ``doctor_words``, which
-    leaves such words out whole)."""
+    leaves such words out whole). With ``own`` (R-43: words the program writes as the names of the people a copy
+    names, never free text), a whole name ``own`` holds stays: it is that person's own name."""
     if not isinstance(text, str):
-        return _scrub_names(ctx, text, everyone)
+        return _scrub_names(ctx, text, everyone, own)
     memo = _outgoing(ctx).setdefault("scrubbed", {})     # job 1.3 of slices 37 to 40: the same words are cleaned once
-    key = (text, bool(everyone))                          # for this tree state (the tables' own cache is per state)
+    key = (text, bool(everyone), own)                     # for this tree state (the tables' own cache is per state)
     got = memo.get(key)
     if got is None:
-        got = _scrub_names(ctx, text, everyone)
+        got = _scrub_names(ctx, text, everyone, own)
         if len(memo) < SCRUB_MEMO_MOST:
             memo[key] = got
     return got
@@ -11766,13 +12058,13 @@ def scrub_names(ctx, text, everyone=False) -> str:
 SCRUB_MEMO_MOST = 50_000           # the memory job: 200,000 held about 24 MB on 100,000 people
 
 
-def _scrub_names(ctx, text, everyone=False) -> str:
+def _scrub_names(ctx, text, everyone=False, own=frozenset()) -> str:
     out = plain_text(text)
     if not out:
         return out
-    if _namesake(ctx, out):
+    if _namesake(ctx, out, own):
         return WORDS_LEFT_OUT
-    hits = name_hits(ctx, out, everyone=everyone)
+    hits = name_hits(ctx, out, everyone=everyone, own=own)
     if not hits:
         return str(text)                  # nothing to take out: the words stay exactly as they were written
     pieces, at = [], 0
@@ -11992,6 +12284,17 @@ def _known_kit_hashes(ctx) -> set:
         except AttributeError:
             pass
     return cache
+
+
+def _name_texts(c) -> list:
+    """(holder, key) of each piece of a name claim's own words (R-43): the whole name, its given name and surname, its
+    nickname, prefix and suffix, its parts and its translations."""
+    out = [(c, k) for k in ("name_as_written", "given_name", "surname", "nickname", "prefix", "suffix")
+           if isinstance(c.get(k), str)]
+    out += [(p, "value_as_written") for p in c.get("name_parts") or []
+            if isinstance(p, dict) and isinstance(p.get("value_as_written"), str)]
+    out += [(t, "text") for t in c.get("translations") or [] if isinstance(t, dict) and isinstance(t.get("text"), str)]
+    return out
 
 
 def _scrub_free_text(ctx, x):
@@ -12237,8 +12540,8 @@ def registry_card_doc(ctx, doc):
 # not in the tree at all.
 
 AGENT_LIVING_WORDS = "Living relative"
-AGENT_HIDDEN_WORDS = "Kept private from your AI agent"
-AGENT_DNA_WORDS = "DNA is kept from your AI agent (the setting in Probable Pedigree: For your AI agent)"
+AGENT_HIDDEN_WORDS = "Kept private from your AI assistant"
+AGENT_DNA_WORDS = "DNA is kept from your AI assistant (the setting in Probable Pedigree: For your AI assistant)"
 
 
 def agent_hides(ctx) -> bool:
@@ -12373,8 +12676,8 @@ def cmd_export(ctx, a):
         refuse("a shareable export holds MAXGEN documents only")
     hides = getattr(ctx, "agent_hides", False)
     if hides and (a.table == "max_dna" or (a.table not in DATA_TABLES and a.table != "id_redirect")):
-        refuse("%s is kept from your AI agent while living relatives are hidden (Probable Pedigree: For your AI agent)"
-               % a.table, "SF-2")
+        refuse("%s is kept from your AI assistant while living relatives are hidden (Probable Pedigree: For your AI "
+               "assistant)" % a.table, "SF-2")
     n = held = 0
     with open(a.out, "w", encoding="utf-8") as f:
         for r in rows:
@@ -12670,8 +12973,8 @@ def cmd_import_maxgen(ctx, a):
                % "\n   - ".join(problems[:20]), "R-04")
     # floors are left as the other database stored them, so a second import of the same files is skipped
     # line by line; living and privacy are worked out when read (4.2), never from these stored values
-    ctx.log("import-maxgen", "%s from db:%s: %d added, %d skipped, %d redirects" % (a.folder, their, added, skipped,
-                                                                                    redirects))
+    ctx.log("import-maxgen", "%s from db:%s: %d added, %d skipped, %d redirects" % (    # the folder's name, never
+        folder.name, their, added, skipped, redirects))                                   # its path (as init)
     ctx.commit()
     print("OK  import from MAXGEN database %s: %d document(s) added (staged for Quality Control), %d already here, "
           "%d merge redirect(s) rebuilt" % (their, added, skipped, redirects))
@@ -12700,7 +13003,7 @@ PLAIN_WORDS = {
                 "inaccessible": "Could not search there", "infra": "Support work", "other": "Other result"},
     "task_kind": {"extract_record": "Look for a document", "find_original": "Look for the original document",
                   "fetch_internet_archive": "Look in the Internet Archive",
-                  "validate_record": "A Quality Control check", "merge_person": "Are these two people one person?",
+                  "validate_record": "A check by your AI assistant", "merge_person": "Are these two people one person?",
                   "build_tree": "Link family members", "resolve_conflict": "Settle documents that disagree",
                   "judge_review": "A question for you", "import_file": "Bring in a family-tree file",
                   "ingest_to_qdrant": "Support work", "cost_report": "Support work", "other": "Other work"},
@@ -13166,8 +13469,8 @@ def cmd_portal(ctx, a):
     page meant for others: living, private and unsure people, private records, adoptions and all
     DNA withheld)."""
     if getattr(ctx, "agent_hides", False):
-        refuse("the owner's page shows living relatives, which are kept from your AI agent; the person opens the tree "
-               "in Probable Pedigree to see it (For your AI agent)", "SF-2")
+        refuse("the owner's page shows living relatives, which are kept from your AI assistant; the person opens the "
+               "tree in Probable Pedigree to see it (For your AI assistant)", "SF-2")
     out = Path(a.out)
     share = Path(a.shareable_out) if a.shareable_out else out.parent / "pedigree_shareable.html"
     if out.resolve() == share.resolve():
@@ -13252,7 +13555,7 @@ def cmd_portal(ctx, a):
         + "<h2>The pedigree - approved people</h2>"
         + html_table(("name", "live claims", "documents", "person id"), pedigree)
         + "<h2>Approved documents</h2>" + html_table(("document", "licence", "source", "document id"), approved_docs)
-        + "<h2>Waiting for Quality Control</h2>" + html_table(("kind", "what", "since", "id"), waiting)
+        + "<h2>Waiting for a check</h2>" + html_table(("kind", "what", "since", "id"), waiting)
         + "<h2>Rejected - with the reason</h2>" + html_table(("kind", "reason", "when", "id"), rejected)
         + "<h2>Tasks - most recent first</h2>" + html_table(("kind of work", "state", "result", "priority", "updated",
                                                              "task id"), tasks)
@@ -14242,6 +14545,113 @@ class Gate:
         ctx.log("restore_stage", "%s %s" % (TITLE[kind], ident))
         return True
 
+    # -- R-41: the person's own check ("I've checked this myself"; QC's TO_PEDIGREE_005 2.1, 1.0.1)
+    def own_check(self, target_id, words=None, part=False) -> dict:
+        """The person marks a person, a family link or a document checked themselves, as Quality Control's pass does
+        (stage approved and a review row passing its live claims, by OWN_CHECK_BY), under their own session with the
+        owner key (R-33, R-35), so no AI agent can. R-26 holds: the records its live claims rest on are checked first,
+        in this same transaction (a turned-down or missing one refuses), and a link waits for the people it joins. An
+        owner mark ``checked`` names each review row it wrote, so "Checked by you" is told by a mark no agent can
+        make. It never changes a claim, a confidence or a document. Its undo is ``own_check_undo``. Returns {kind, id,
+        records: [record ids it checked first]}.
+
+        R-41 widened to a document (QC's TO_PEDIGREE_014 section 3, 1.0.1): the person's own yes on who may see a
+        document counts as their check of it, in the same step (``part``: one Gate call inside a change of the
+        person's that makes its own undo; this one's undo runs with it, and a check that change took away by changing
+        the document comes back with the undo). A DNA match list is never checked this way."""
+        ctx = self._decides("mark something as checked by themselves")
+        ident = ctx.resolve(low(target_id))
+        kind = ctx.kind_of_id(ident)
+        if kind not in ("person", "relationship", "record"):
+            refuse("only a person, a family link or a document is checked this way", "R-41")
+        row = ctx.row(kind, ident)
+        if row is None or row["lifecycle"] != "active":
+            refuse("%s is not in this tree" % ident, "R-04")
+        if kind == "record" and is_dna("record", json.loads(row["doc"])):
+            refuse("a DNA match list is not checked this way", "R-41")
+        if row["stage"] == "rejected":
+            refuse("%s was turned down; it is not checked this way" % ident, "R-26")
+        if row["stage"] == "approved":
+            refuse("%s is checked already" % ident, "R-41")
+        recs = sorted(_records_of_claims(ctx, kind, ident)) if kind != "record" else []
+        bad = [r for r in recs if (ctx.row("record", r) or {"stage": "missing"})["stage"] not in ("approved", "staged")]
+        if bad:
+            refuse("cannot approve this %s: cited record(s) turned down or missing: %s" % (TITLE[kind], bad), "R-26")
+        items = [self._own_pass(ctx, "record", r, words) for r in recs if ctx.row("record", r)["stage"] == "staged"]
+        problems = approval_problems(ctx, kind, json.loads(ctx.row(kind, ident)["doc"]))
+        if problems:
+            refuse("cannot approve this %s yet: %s" % (TITLE[kind], "; ".join(problems)), "R-26")
+        items.append(dict(self._own_pass(ctx, kind, ident, words), is_target=True))
+        if part:
+            for it in items:
+                it["part"] = True
+            ctx.own_rechecked |= {(TABLE[it["kind"]], it["target"]) for it in items}
+            ctx.extra_steps.append({"op": "own_check_undo", "items": items})
+        else:
+            ctx.undo_by_extra = True
+            ctx.extra_steps = [{"op": "own_check_undo", "items": items}]
+        ctx.forget()
+        ctx.log("own_check", "%s %s" % (TITLE[kind], ident))
+        return {"kind": kind, "id": ident, "records": [i["target"] for i in items if i["kind"] == "record"
+                                                        and not i.get("is_target")]}
+
+    def _own_pass(self, ctx, kind, ident, words) -> dict:
+        before = ctx.con.execute("SELECT id FROM review WHERE target_id=? ORDER BY id DESC LIMIT 1", (ident,)).fetchone()
+        doc = json.loads(ctx.row(kind, ident)["doc"])
+        passed = sorted(low(c["assertion_id"]) for _ln, c in iter_claims(kind, doc)
+                        if live_claim(c) and c.get("assertion_id"))
+        ctx.con.execute("UPDATE %s SET stage='approved' WHERE %s=?" % (TABLE[kind], KEY[kind]), (ident,))
+        cur = ctx.con.execute("INSERT INTO review(target_id,table_name,verdict,by,note,at,approved_ids) VALUES "
+                              "(?,?,?,?,?,?,?)", (ident, TABLE[kind], "pass", OWN_CHECK_BY,
+                                                  " ".join(str(words or "").split())[:2000] or None, now(),
+                                                  json.dumps(passed)))
+        self.owner_mark("checked", kind, ident, value={"review_id": cur.lastrowid})
+        return {"kind": kind, "target": ident, "review_id": cur.lastrowid, "before": before[0] if before else None}
+
+    def own_check_undo(self, items) -> int:
+        """Undo of the person's own check (R-41): each document it checked goes back to waiting for a check, and the
+        review before it is in force again (given again, word for word; or, when there was none, a row saying the check
+        was taken back), so what Quality Control passed earlier still counts. A document someone reviewed again since
+        is left as it is. Redo checks it again (``own_check_redo``). Returns how many went back."""
+        ctx = self._decides("take back their own check")
+        back, top = 0, None
+        part = any(it.get("part") for it in items or [])
+        for it in reversed(list(items or [])):
+            kind, ident = it.get("kind"), low(it.get("target") or "")
+            if kind not in ("person", "relationship", "record"):
+                refuse("only an own check is taken back this way", "R-41")
+            top = top or (ident if kind != "record" or it.get("is_target") else None)
+            row = ctx.row(kind, ident)
+            latest = ctx.con.execute("SELECT id FROM review WHERE target_id=? ORDER BY id DESC LIMIT 1",
+                                     (ident,)).fetchone()
+            if row is None or row["stage"] != "approved" or latest is None or latest[0] != it.get("review_id"):
+                continue
+            prev = ctx.con.execute("SELECT verdict, by, note, approved_ids FROM review WHERE id=?",
+                                   (it["before"],)).fetchone() if it.get("before") else None
+            values = (prev["verdict"], prev["by"], prev["note"], prev["approved_ids"]) if prev else \
+                ("taken_back", OWN_CHECK_BY, "The person took their own check back.", None)
+            ctx.con.execute("INSERT INTO review(target_id,table_name,verdict,by,note,at,approved_ids) VALUES "
+                            "(?,?,?,?,?,?,?)", (ident, TABLE[kind], values[0], values[1], values[2], now(), values[3]))
+            ctx.con.execute("UPDATE %s SET stage='staged' WHERE %s=?" % (TABLE[kind], KEY[kind]), (ident,))
+            if self._now("owner_mark", kind="checked", target_kind=kind, target_id=ident, mark_key="") is not None:
+                self.owner_unmark("checked", kind, ident)
+            if part:
+                ctx.own_unchecked.add((TABLE[kind], ident))
+            back += 1
+        if part:                    # a document's check inside the person's change: given again last on redo, once the
+            if top and back:        # document is as that change left it (R-41, QC's TO_PEDIGREE_014 section 3)
+                ctx.lead_steps.append({"op": "own_check_redo", "target": top, "part": True})
+        else:
+            ctx.undo_by_extra = True
+            ctx.extra_steps = [{"op": "own_check_redo", "target": top}] if top and back else []
+        ctx.forget()
+        ctx.log("own_check_undo", "%d" % back)
+        return back
+
+    def own_check_redo(self, target_id, part=False) -> dict:
+        """Redo of an own check's undo: the same check again, with R-26 asked again."""
+        return self.own_check(target_id, part=part)
+
     # -- merge, unmerge, "not the same person" and split (K-4, K-11, rule R-28: the person's own recorded yes)
     def _person_task(self, task_type, kind, payload, words, verdict="accepted") -> str:
         """A task of the person's own (merge_person or resolve_conflict) with their recorded answer in their words,
@@ -14596,7 +15006,7 @@ class Gate:
         return True
 
     def owner_death(self, person_id, words) -> str:
-        """R-38 (switched on by Garlon's answer Died A): the person's own word that a relative died. Makes an
+        """R-38 (switched on by the owner's answer Died A): the person's own word that a relative died. Makes an
         owner_death task under the person's session and records the person's yes with their words; the death claim
         the program then adds under that task (citing the person's typed record, at most 0.4) counts for the
         living answer. Returns the task id."""
@@ -14614,7 +15024,7 @@ class Gate:
                            "priority": 5, "is_living_flag": True, "contributor_eligibility": "first_party_only",
                            "payload": {"kind": "owner_death", "person_id": pid, "asked_from": "Probable Pedigree"},
                            "result": {"verdict": "infra", "description": "The person marked this relative as died",
-                                      "verdict_reason": "The person's own word, not checked by Quality Control."}},
+                                      "verdict_reason": "The person's own word, not checked yet."}},
                      quiet=True)
         record_person_review(ctx, tid, "accepted", words, channel="person_page")
         ctx.forget()
@@ -15128,7 +15538,7 @@ class Gate:
             src.close()
 
     def erase_dna(self, dna_id, as_of=None) -> dict:
-        """K-29, rule R-36 (on: Garlon's answer Erase A): erase a withdrawn DNA test for good, ERASE_AFTER_DAYS
+        """K-29, rule R-36 (on: the owner's answer Erase A): erase a withdrawn DNA test for good, ERASE_AFTER_DAYS
         after the withdrawal, with the owner key. Its matches, saved match lists, the claims resting on it, and every
         undo recipe and log line naming them go (scrub_dna); this write cannot be undone. The program then runs
         compact_file() and rewrites its own backups (erase_dna_in_copy). ``as_of``: the moment to judge the 30 days
@@ -15484,6 +15894,37 @@ class Gate:
         finally:
             con.close()
         return {"mode": mode, "busy": bool(busy), "log_frames": log_frames, "checkpointed_frames": done}
+
+    def change_owner_key(self, old_key) -> bool:
+        """Give the tree a new owner key, this Gate's ``owner_key``, proved by the old one (design 00 8.2 SF-3; kit
+        1.3.0). A tree moved to a new computer, or kept after Windows was reset, becomes that computer's own once the
+        person's own program presents the tree's old key, from a sealed backup file or unsealed with the recovery
+        phrase. Only the person's own session; refused unless the old key matches the tree's owner_key_check. Without
+        the old key nothing can change the check, so no other program can take a tree's owner decisions over. Returns
+        True when the check changed (False when the new key already is the tree's key). It has no undo."""
+        if self.ctx is not None:
+            raise RuntimeError("change_owner_key runs on its own, outside a with-block")
+        if self._key is None or not isinstance(old_key, (bytes, bytearray)):
+            refuse("changing a tree's owner key needs the new key and the old one", "R-35")
+        person, ctx = self._context()
+        try:
+            if not person:
+                refuse("only the person's own session may change the tree's owner key", "R-35")
+            check = ctx.meta("owner_key_check")
+            if not check or not owner_key_matches(check, bytes(old_key)):
+                refuse("the old owner key does not match this tree, so its owner key was not changed", "R-35")
+            if owner_key_matches(check, self._key):
+                return False
+            ctx.begin_bookkeeping()
+            ensure_person_session(ctx, "person_page")
+            ctx.set_meta("owner_key_check", owner_key_check_value(self._key))
+            ctx.log("owner_key", "kit %s: the tree's owner key was changed, proved by the old key" % __version__)
+            ctx.action = {"action_id": self.action_id, "action_name": "tree.owner_key_changed",
+                          "summary_key": "saved.owner_key_changed", "summary_args": {}, "no_undo": True}
+            ctx.commit()
+            return True
+        finally:
+            ctx.close()
 
 
 def cmd_upgrade(a):

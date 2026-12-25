@@ -1095,9 +1095,9 @@ class Builder:
         p.write_text(json.dumps(doc), encoding="utf-8")
         return str(p)
 
-    def session(self, name_, role):
+    def session(self, name_, role, shown=None):
         out = self.run("session", self.db, "--name", name_, "--kind", "ai", "--role", role, "--model-name",
-                       "sample-model", "--run-id", "sample-run")
+                       "sample-model", "--run-id", "sample-run", *(("--display-name", shown) if shown else ()))
         self.sessions[role] = re.search(r"MAXGEN_SESSION=(\S+)", out).group(1)
 
     def add(self, doc, task_key=None, as_="Genealogist"):
@@ -1165,9 +1165,10 @@ def build(db_path, schemas=None) -> dict:
     with tempfile.TemporaryDirectory(prefix="sample-family-") as d:
         b = Builder(db, schemas, d)
         b.run("init", db)
-        for name_, role in (("Orchestrator", "Orchestrator"), ("Genealogist", "Genealogist"),
-                            ("QualityControl", QC)):
-            b.session(name_, role)
+        # the checking agent shows by its name on the person's "For your AI assistant" page: a name a buyer understands
+        for name_, role, shown in (("Orchestrator", "Orchestrator", None), ("Genealogist", "Genealogist", None),
+                                   ("Checking-assistant", QC, "Checking assistant")):
+            b.session(name_, role, shown)
 
         def plan(tasks):
             """The Orchestrator plans (every task starts pending); the one who does it takes it up."""

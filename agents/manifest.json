@@ -3,9 +3,9 @@
   "scripts": [
     {
       "path": "/agents/maxgen_db.py",
-      "version": "1.2.0",
-      "sha256": "bb375e0387c8f11e498ddd6ae838bbd46bfb32cd203218dcacde0a01aa88132d",
-      "bytes": 893358
+      "version": "1.3.0",
+      "sha256": "cff06c00b9fcc5f8a81dfd32d380abc57eab694568863f241cf73e93a8a4f7d5",
+      "bytes": 922892
     },
     {
       "path": "/agents/probable_pedigree.py",
@@ -16,8 +16,8 @@
     {
       "path": "/agents/sample_family.py",
       "version": "0.2.0",
-      "sha256": "30b8577830e92b4627d4d5e0a672604aa8daa0739d8446d6d21ad502a29f3761",
-      "bytes": 87657
+      "sha256": "31ae8a9c13cf45a4b9f3c06dd585ddc581978874b8521fbf1dc84370ebc8e7d3",
+      "bytes": 87895
     },
     {
       "path": "/agents/check_maxgen.py",
@@ -39,7 +39,7 @@
     },
     {
       "path": "/agents/RULES.md",
-      "sha256": "18f9283f01f351eb2e0eed1ba780388482bcf0dd6306556e50d72a234574ff3e"
+      "sha256": "73f2f777dc0138c37fb87ecda2e30b11819e0b3f9fa79a54258760bee883628c"
     },
     {
       "path": "/agents/ORCHESTRATOR.md",
@@ -67,7 +67,7 @@
     },
     {
       "path": "/agents/AGENTS.md",
-      "sha256": "1605a29fc9b83cf4d0f72319fd48266a9fcf8c984a6c235dfcc1c6f025b16da1"
+      "sha256": "7bac14c9051ed8b4049744f8fa2c9823e486937cf6e46de0d56779abe8edacd3"
     },
     {
       "path": "/agents/LICENSE",

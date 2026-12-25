@@ -98,7 +98,8 @@ merge it into the real person instead.
 
 Retract, never delete. Nothing is removed from the database: a wrong claim, document or link is
 withdrawn with `retract` and a reason, and stays visible as withdrawn. Every change you make is
-also logged in the tree itself, with your session, so the person can see it and undo it.
+also logged in the tree itself, with your session, so the person can see it. Probable Pedigree's
+Undo does not take back your changes: the person can change or withdraw any of them themselves.
 
 ## What "nothing is shared" really means — say this to the person once
 
@@ -184,9 +185,10 @@ person whose recorded birth has a latest possible year 110 or more years ago, fr
 but DNA, imported and unchecked included, is shown as deceased even though the flag says living.
 The order is: the person's own word that the relative died (R-38), then this birth clause, then
 the stored `true` floor, then the four rules, the death year and the marriage and child clauses
-as before. A birth that is only "before 1850" (the latest year is not known), births recorded as
-both 1880 and 1990 (the latest is 1990) and a birth in 1963 leave a stored `true` standing, and
-so does a death year, or a marriage or child 90 years ago, alone. The `tier2-private` licence
+as before. A birth with an open start counts by its end: "before 1850" was in 1849 at the latest,
+so it beats the floor (Probable Pedigree 1.0.1, from its Quality Control). Births recorded as
+both 1880 and 1990 (the latest is 1990), a birth "after 1850" (it has no end) and a birth in 1963
+leave a stored `true` standing, and so does a death year, or a marriage or child 90 years ago, alone. The `tier2-private` licence
 that every stored `true` carries is a lock of its own: it still keeps such a person out of a
 shared copy until the flag and the licence are lowered with the person's yes. With `DATES_A_ON`
 off the living answer is the four rules alone, as before R-40 (one fix stays in both modes: a
