@@ -45,7 +45,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import maxgen_db  # noqa: E402
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 MADE_UP = "Every person, place and address in this file is made up."
 QC = "Quality Control"
 V = "2.0"

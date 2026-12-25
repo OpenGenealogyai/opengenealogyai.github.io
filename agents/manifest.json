@@ -3,8 +3,8 @@
   "scripts": [
     {
       "path": "/agents/maxgen_db.py",
-      "version": "1.3.0",
-      "sha256": "cff06c00b9fcc5f8a81dfd32d380abc57eab694568863f241cf73e93a8a4f7d5",
+      "version": "1.3.1",
+      "sha256": "e5b8367c1fd459d3cb66971a5d15ed0fee5b67613389364d879f5d8eaeb57372",
       "bytes": 922892
     },
     {
@@ -15,8 +15,8 @@
     },
     {
       "path": "/agents/sample_family.py",
-      "version": "0.2.0",
-      "sha256": "31ae8a9c13cf45a4b9f3c06dd585ddc581978874b8521fbf1dc84370ebc8e7d3",
+      "version": "0.2.1",
+      "sha256": "03d616c4f6d44d2ae95fedd087d8e4a23565521b9de66289da4f8682e8dadb97",
       "bytes": 87895
     },
     {
@@ -39,7 +39,7 @@
     },
     {
       "path": "/agents/RULES.md",
-      "sha256": "73f2f777dc0138c37fb87ecda2e30b11819e0b3f9fa79a54258760bee883628c"
+      "sha256": "e97122bd463b1d343cbf7ca8ab8d64e37fbfabdf4c107c31d93c78a4c6c95378"
     },
     {
       "path": "/agents/ORCHESTRATOR.md",
@@ -67,7 +67,7 @@
     },
     {
       "path": "/agents/AGENTS.md",
-      "sha256": "7bac14c9051ed8b4049744f8fa2c9823e486937cf6e46de0d56779abe8edacd3"
+      "sha256": "0f7bc0b02b6e5f3e114f37eef2bfd3f4f5b1a71b0bc60710243815aacdedd69b"
     },
     {
       "path": "/agents/LICENSE",

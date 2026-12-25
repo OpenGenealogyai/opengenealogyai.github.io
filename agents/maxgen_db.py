@@ -64,7 +64,7 @@ Schemas: --schemas <folder>, else a `schemas` folder next to this file, else ../
 # Copyright (c) 2026 OpenGenealogyAI Contributors. MIT License; see LICENSE.
 from __future__ import annotations
 
-__version__ = "1.3.0"   # the MAXGEN 2.0 kit helper; bump on any behaviour change
+__version__ = "1.3.1"   # the MAXGEN 2.0 kit helper; bump on any behaviour change
 MAXGEN_VERSION = "2.0"  # the stamp the kit writes on documents (2.1 schemas add only optional fields)
 # The newest minor version of the tree file this kit knows. 1 = the 1.2.0 bookkeeping (change log,
 # transaction stamps, action log, owner tables). A kit that knows less refuses to write such a file,
